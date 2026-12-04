@@ -171,11 +171,19 @@ enum ozzy_quirk {
 	OZZY_QUIRK_US366_ROUTING = 1u << 22,
 
 	/*
+	 * Tascam US-1200: the US3XX engine's US-1200 variant. The host picks the mixer mode (Ozzy:
+	 * Multitrack, 6 in / 2 out, 'I' wIndex 0 written with bits 3-4 clear), and its own handshake
+	 * (ploytec_us1200_handshake: one SET_CUR pair, the 'T' level, its 'M' block, no 'B', no
+	 * S/PDIF). From nickp405's capture (.claude/re/tascam_us366.md).
+	 */
+	OZZY_QUIRK_US1200 = 1u << 23,
+
+	/*
 	 * Dynacord CMS 600-3: a second MIDI port ("SystemCtrl", FX control) in bytes 4-7 of the
 	 * M4_C1 MIDI frame (common/devices/ploytec/dynacord_midi.h), on the shared memory's
 	 * midi2_in / midi2_out rings (engine/devices/ploytec/ploytec_midi2.h).
 	 */
-	OZZY_QUIRK_MIDI_PORT2 = 1u << 23,
+	OZZY_QUIRK_MIDI_PORT2 = 1u << 24,
 };
 
 #endif /* OZZY_QUIRKS_H */

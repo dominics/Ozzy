@@ -40,22 +40,25 @@ struct OzzyBackend {
 
     bool IsOpen() const { return kind != OzzyBackendKind::None; }
 
-    /* Open and map the OzzyKext instance @service. False (and nothing held) on failure. */
-    bool OpenKext(io_service_t service) {
+    /* Open and map the OzzyKext instance @service. On failure returns the open's or the map's
+     * error, and holds nothing. */
+    kern_return_t OpenKext(io_service_t service) {
         io_connect_t c = IO_OBJECT_NULL;
         mach_vm_address_t a = 0;
         mach_vm_size_t s = 0;
-        if (IOServiceOpen(service, mach_task_self(), 0, &c) != KERN_SUCCESS) return false;
-        if (IOConnectMapMemory(c, 0, mach_task_self(), &a, &s, kIOMapAnywhere) != KERN_SUCCESS) {
+        kern_return_t kr = IOServiceOpen(service, mach_task_self(), 0, &c);
+        if (kr != KERN_SUCCESS) return kr;
+        kr = IOConnectMapMemory(c, 0, mach_task_self(), &a, &s, kIOMapAnywhere);
+        if (kr != KERN_SUCCESS) {
             IOServiceClose(c);
-            return false;
+            return kr;
         }
         kind = OzzyBackendKind::Kext;
         connect = c;
         address = a;
         size = s;
         shm = (ozzy_shared_memory*)a;
-        return true;
+        return KERN_SUCCESS;
     }
 
     /* Map the shared memory of the daemon's device @entry (the daemon is @pid). False (and

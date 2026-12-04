@@ -58,11 +58,42 @@ if [ -f "/usr/local/bin/Ozzy" ]; then
     echo "✅ Ozzy binary removed"
 fi
 
-# Unload and remove Kernel Extension
+# Remove HAL Driver
+if [ -d "/Library/Audio/Plug-Ins/HAL/OzzyHAL.driver" ]; then
+    echo "🗑️  Removing HAL Driver..."
+    sudo rm -rf "/Library/Audio/Plug-Ins/HAL/OzzyHAL.driver"
+    echo "✅ HAL Driver removed"
+fi
+
+# Remove the ozzy app
+if [ -d "/Applications/Ozzy.app" ]; then
+    echo "🗑️  Removing the ozzy app..."
+    pkill -x ozzy 2>/dev/null || true
+    sudo rm -rf "/Applications/Ozzy.app"
+    echo "✅ Ozzy.app removed"
+fi
+
+# Remove ozzy-cli (and ozzyctl, its old name)
+if [ -f "/usr/local/bin/ozzy-cli" ] || [ -f "/usr/local/bin/ozzyctl" ]; then
+    echo "🗑️  Removing ozzy-cli..."
+    sudo rm -f /usr/local/bin/ozzy-cli /usr/local/bin/ozzyctl
+    echo "✅ ozzy-cli removed"
+fi
+
+# Remove MIDI Driver
+if [ -d "/Library/Audio/MIDI Drivers/OzzyMIDI.plugin" ]; then
+    echo "🗑️  Removing MIDI Driver..."
+    sudo rm -rf "/Library/Audio/MIDI Drivers/OzzyMIDI.plugin"
+    sudo touch "/Library/Audio/MIDI Drivers"
+    echo "✅ MIDI Driver removed"
+fi
+
+# Unload and remove Kernel Extension, after the HAL and MIDI plugins are gone: coreaudiod and
+# MIDIServer restart without them, so nothing holds the kext while it unloads (#101)
 if kext_loaded; then
     echo "🔄 Unloading Kernel Extension..."
-    sudo killall -9 coreaudiod 2>/dev/null || true
-    sleep 1
+    sudo killall -9 coreaudiod MIDIServer 2>/dev/null || true
+    sleep 2
     sudo kextunload -b "com.ozzy.kext.OzzyKext" 2>/dev/null || true
     sleep 1
     if kext_loaded; then
@@ -100,36 +131,6 @@ if command -v kmutil > /dev/null 2>&1 &&
             echo "❌ kmutil rebuild failed (see its message above)"
         fi
     fi
-fi
-
-# Remove HAL Driver
-if [ -d "/Library/Audio/Plug-Ins/HAL/OzzyHAL.driver" ]; then
-    echo "🗑️  Removing HAL Driver..."
-    sudo rm -rf "/Library/Audio/Plug-Ins/HAL/OzzyHAL.driver"
-    echo "✅ HAL Driver removed"
-fi
-
-# Remove the ozzy app
-if [ -d "/Applications/Ozzy.app" ]; then
-    echo "🗑️  Removing the ozzy app..."
-    pkill -x ozzy 2>/dev/null || true
-    sudo rm -rf "/Applications/Ozzy.app"
-    echo "✅ Ozzy.app removed"
-fi
-
-# Remove ozzy-cli (and ozzyctl, its old name)
-if [ -f "/usr/local/bin/ozzy-cli" ] || [ -f "/usr/local/bin/ozzyctl" ]; then
-    echo "🗑️  Removing ozzy-cli..."
-    sudo rm -f /usr/local/bin/ozzy-cli /usr/local/bin/ozzyctl
-    echo "✅ ozzy-cli removed"
-fi
-
-# Remove MIDI Driver
-if [ -d "/Library/Audio/MIDI Drivers/OzzyMIDI.plugin" ]; then
-    echo "🗑️  Removing MIDI Driver..."
-    sudo rm -rf "/Library/Audio/MIDI Drivers/OzzyMIDI.plugin"
-    sudo touch "/Library/Audio/MIDI Drivers"
-    echo "✅ MIDI Driver removed"
 fi
 
 # Remove DriverKit Extension (if installed)

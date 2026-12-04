@@ -28,6 +28,16 @@ public:
         return IOUserClient::start(provider);
     }
 
+    /* IOServiceClose, the client process's exit (clientDied) and an open the kernel refuses after
+     * newUserClient (a sandbox's iokit-open check, coreaudiod's on 10.14, #101) all end here.
+     * IOUserClient's own does nothing, which left every such client attached to the kext: one
+     * per HAL retry, and a kext that couldn't be unloaded (terminate timeout panic). */
+    virtual IOReturn clientClose() override {
+        mOwner = nullptr;
+        terminate();
+        return kIOReturnSuccess;
+    }
+
     // This is triggered by OzzyHAL calling IOConnectMapMemory
     virtual IOReturn clientMemoryForType(UInt32 type, IOOptionBits* options, 
                                          IOMemoryDescriptor** memory) override {
@@ -77,8 +87,8 @@ IOReturn OzzyKext::newUserClient(task_t owningTask, void* securityID,
                                  UInt32 type, OSDictionary* properties, 
                                  IOUserClient** handler) {
     OzzyUserClient* client = new OzzyUserClient;
-    
-    if (!client || !client->init()) {
+
+    if (!client || !client->initWithTask(owningTask, securityID, type, properties)) {
         if (client) client->release();
         return kIOReturnNoMemory;
     }
@@ -160,9 +170,23 @@ static void GetRegistryString(IOService* service, const char* key, char* dest, s
 
 OSDefineMetaClassAndStructors(OzzyKext, IOService)
 
+/* IOKit doesn't call stop() when start() fails, it just frees us: a device or interface left
+ * open would keep this freed object as its owner, and the next open by anyone else (a browser's
+ * libusb hotplug scan) messages it, a PAC failure panic in IOService::messageClient. So a failed
+ * start tears down whatever it got as far as. */
 bool OzzyKext::start(IOService* provider) {
     if (!IOService::start(provider)) return false;
     ozzy_log("start (build %s)", OZZY_GIT_VERSION);
+    if (StartDevice(provider)) return true;
+    Teardown();
+    IOService::stop(provider);
+    return false;
+}
+
+bool OzzyKext::StartDevice(IOService* provider) {
+    // Clear pools
+    for(int i=0; i<kMaxPipes; i++) mPipes[i] = nullptr;
+    for(int i=0; i<kMaxInterfaces; i++) mInterfaces[i] = nullptr;
 
     mHostDevice = OSDynamicCast(IOUSBHostDevice, provider);
     if (!mHostDevice || !mHostDevice->open(this)) {
@@ -173,10 +197,6 @@ bool OzzyKext::start(IOService* provider) {
     if (!MapSharedMemory()) return false;
     mSettingsLock = IOLockAlloc();
     if (!mSettingsLock) return false;
-
-    // Clear pools
-    for(int i=0; i<kMaxPipes; i++) mPipes[i] = nullptr;
-    for(int i=0; i<kMaxInterfaces; i++) mInterfaces[i] = nullptr;
 
     // Extract device metadata early so HAL can see it immediately
     const StandardUSB::DeviceDescriptor* desc = mHostDevice->getDeviceDescriptor();
@@ -200,7 +220,6 @@ bool OzzyKext::start(IOService* provider) {
     const struct ozzy_device* listed = ozzy_device_lookup(vid, pid);
     if (listed && listed->family != OZZY_FAMILY_USB_MIDI && IsClassCompliantAudio(mHostDevice)) {
         ozzy_log("%04x:%04x is class compliant (interface 0 is Audio class): leaving it to the class driver", vid, pid);
-        mHostDevice->close(this);
         return false;
     }
     
@@ -224,6 +243,7 @@ bool OzzyKext::start(IOService* provider) {
 
     ozzy_log("initializing engine...");
     ozzy_engine_attach(mEngine, mBus->Bus(), mSHM);
+    mEngineAttached = true;
     // Its channels can depend on the device (the US-366's front panel); OzzyHAL takes them from
     // the shared memory the start fills in
     if (!ozzy_engine_probe(mEngine)) {
@@ -359,7 +379,12 @@ void OzzyKext::CloseProviders() {
 
 void OzzyKext::stop(IOService* provider) {
     ozzy_log("stop");
-    
+    Teardown();
+    IOService::stop(provider);
+}
+
+/* Undo start, from wherever it got to: stop() and a failed start() */
+void OzzyKext::Teardown() {
     // 0. Invalidate shared memory magic to signal HAL immediately
     if (mSHM) {
         mSHM->magic = 0;
@@ -370,7 +395,7 @@ void OzzyKext::stop(IOService* provider) {
     StopWatch();
     if (mPMInited) { PMstop(); mPMInited = false; }
     mRunning = false;
-    if (mEngine) { 
+    if (mEngine && mEngineAttached) {
         ozzy_engine_stop(mEngine);
     }
     
@@ -395,6 +420,7 @@ void OzzyKext::stop(IOService* provider) {
     if (mEngine) { 
         IOFree(mEngine, mEngineSize);
         mEngine = nullptr; 
+        mEngineAttached = false;
     }
     if (mBus) { 
         SafeKernelDelete(mBus); 
@@ -406,8 +432,6 @@ void OzzyKext::stop(IOService* provider) {
     
     // 8. Forget the USB device (closed in CloseProviders; don't release - it's the provider)
     mHostDevice = nullptr;
-    
-    IOService::stop(provider);
 }
 
 void OzzyKext::free() {

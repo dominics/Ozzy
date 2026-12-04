@@ -156,16 +156,20 @@ bool OzzyHALDevice::Map(const OzzyBackend& backend, uint64_t registryID, uint32_
     }
     if (shm->vendor_id == 0) return false;
 
+    uint32_t previousSession = mSessionID;
     mBackend = backend;
     mRegistryID = registryID;
     mLocationID = locationID;
     mSessionID = shm->session_id;
     mSynced.store(false);
     if (mGraceUntilNs) {
-        // Back within the grace: a new clock under the running timelines, and the grace runs on
-        // from here for the driver's handshake (UpdateConnectionState resumes once it is ready)
+        // Back within the grace: a new clock under the running timelines, and for a driver that
+        // came back (a new session) the grace runs on from here for its handshake
+        // (UpdateConnectionState resumes once it is ready). The same session (its hardware down
+        // while it stays) keeps the deadline, so the grace runs out while the hardware stays down.
         mRemapped = true;
-        mGraceUntilNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + kOzzyGraceNs;
+        if (mSessionID != previousSession)
+            mGraceUntilNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + kOzzyGraceNs;
         ozzy_timeline_rebase(&mTimeline);
         mExtras.RebaseMonoTimelines();
     }
@@ -203,14 +207,18 @@ void OzzyHALDevice::Unmap() {
 /* Unmap if the driver went away or restarted (a daemon also when its process is gone).
  * Returns true while still mapped. A published device stays published for the grace
  * (kOzzyGraceNs): its IO goes on silent and its clock at the nominal rate, for the driver to
- * come back as the same device (UpdateConnectionState). */
+ * come back as the same device (UpdateConnectionState). Hardware that is down while its driver
+ * stays (a restart that failed, #101) keeps an unpublished device's mapping (a published one
+ * waits out its grace first):
+ * UpdateConnectionState publishes it again with the flag. Unmapping then would map it again at
+ * the next scan, four times a second. */
 bool OzzyHALDevice::CheckHealth() {
     ozzy_shared_memory* shm = mSHM.load(std::memory_order_relaxed);
     if (!shm) return false;
     bool magicValid = (shm->magic == OZZY_MAGIC) && (shm->session_id == mSessionID);
     bool hwPresent = magicValid && shm->audio.hardware_present.load(std::memory_order_acquire);
     bool alive = mBackend.Alive();
-    if (magicValid && hwPresent && alive) return true;
+    if (magicValid && alive && (hwPresent || !mConnected)) return true;
     LogOzzyHAL("device %{public}u: disconnected (magic: %{public}d, hw: %{public}d, alive: %{public}d)", mSlot,
                magicValid, hwPresent, alive);
     if (!mConnected) {
@@ -218,8 +226,10 @@ bool OzzyHALDevice::CheckHealth() {
         return false;
     }
     Detach();
-    mGraceUntilNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + kOzzyGraceNs;
     mRemapped = false;
+    // A grace already running (the scan mapped the same driver again) keeps its deadline
+    if (mGraceUntilNs) return false;
+    mGraceUntilNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + kOzzyGraceNs;
     LogOzzyHAL("device %{public}u: lost its driver; kept published for %{public}llu ms (silent IO) for it to come back",
                mSlot, kOzzyGraceNs / 1000000);
     return false;
@@ -1090,8 +1100,11 @@ OzzyHALDevice* OzzyHAL::SlotForUID(const char* uid) {
 
 void OzzyHAL::ConnectService(io_service_t service, uint64_t registryID) {
     OzzyBackend backend;
-    if (!backend.OpenKext(service)) {
-        LogOzzyHALError("failed to open or map the kext");
+    kern_return_t kr = backend.OpenKext(service);
+    if (kr != KERN_SUCCESS) {
+        // Once per kext instance: the monitor retries every 100 ms (coreaudiod's sandbox, #101)
+        if (registryID != mLoggedOpenFailure) LogOzzyHALError("can't open or map the kext (0x%{public}x)", kr);
+        mLoggedOpenFailure = registryID;
         return;
     }
     Attach(backend, registryID, OzzyUSBLocationID(service));

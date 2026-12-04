@@ -113,6 +113,40 @@ if $KEXT_INSTALLED || $DEXT_INSTALLED || $DAEMON_INSTALLED || $LEGACY_HAL; then
     exit 1
 fi
 
+# The manufacturer's Ploytec driver (Allen & Heath's, ESI's, ...) takes the device before Ozzy can,
+# so Ozzy never sees it (#101). Found by bundle ID, installed or loaded; a driver for another
+# device can stay, so this asks instead of stopping. The bundle's own identifier counts, not a
+# mention: Apple's AppleKextExcludeList.kext lists Ploytec's IDs too (#101).
+PLOYTEC_DRIVERS=$(
+    grep -il "<string>com\.ploytec" /Library/Extensions/*.kext/Contents/Info.plist \
+        /System/Library/Extensions/*.kext/Contents/Info.plist \
+        /Library/Audio/Plug-Ins/HAL/*.driver/Contents/Info.plist \
+        "/Library/Audio/MIDI Drivers/"*.plugin/Contents/Info.plist 2>/dev/null |
+    while read -r plist; do
+        /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$plist" 2>/dev/null | grep -qi "^com\.ploytec" &&
+            echo "${plist%/Contents/Info.plist}"
+    done
+    { kmutil showloaded 2>/dev/null || kextstat 2>/dev/null; } | grep -io "com\.ploytec[^ ]*" | sed 's/^/loaded: /'
+)
+if [ -n "$PLOYTEC_DRIVERS" ]; then
+    echo "======================================================"
+    echo "     ⚠️  THE MANUFACTURER'S PLOYTEC DRIVER IS INSTALLED"
+    echo "======================================================"
+    echo ""
+    echo "$PLOYTEC_DRIVERS" | sed 's/^/  /'
+    echo ""
+    echo "It takes your device before Ozzy can, so Ozzy never sees it (and the"
+    echo "old driver may be what crashes or hangs). Remove it first: run its"
+    echo "uninstaller, or delete the files above with sudo rm -rf, then restart."
+    echo "Keep it only if it's for a different device than the one Ozzy is for."
+    echo ""
+    read -p "Install Ozzy anyway? [y/N] " PLOYTEC_ANSWER
+    case "$PLOYTEC_ANSWER" in
+        [yY]*) echo "" ;;
+        *) exit 1 ;;
+    esac
+fi
+
 echo "======================================================"
 echo "          Ozzy Audio Engine - Full Install"
 echo "======================================================"
@@ -489,6 +523,24 @@ build_app() {
         PATH="$venv/bin:$PATH"
     fi
     unset CFLAGS CPPFLAGS CXXFLAGS OBJCFLAGS LDFLAGS
+    # libui-ng's archive fetched by the system's curl into meson's package cache: a Python
+    # without certificates (old macOS, python.org's before Install Certificates) can't fetch it,
+    # and meson checks the hash in the wrap either way
+    local wrap="$DIR/../apps/gui/subprojects/libui-ng.wrap" cache="$DIR/../apps/gui/subprojects/packagecache"
+    local url file
+    url=$(sed -n 's/^source_url *= *//p' "$wrap")
+    file=$(sed -n 's/^source_filename *= *//p' "$wrap")
+    if [ -n "$url" ] && [ -n "$file" ] && [ ! -f "$cache/$file" ]; then
+        mkdir -p "$cache" && curl -fsSL -o "$cache/$file.part" "$url" && mv "$cache/$file.part" "$cache/$file" ||
+            rm -f "$cache/$file.part"
+    fi
+    # meson lays packagefiles/libui-ng over libui-ng only when it unpacks it: an overlay newer
+    # than the unpacked tree (a git pull) unpacks it again, and the build directory starts over
+    local src patch="$DIR/../apps/gui/subprojects/packagefiles/libui-ng/meson.build"
+    src="$DIR/../apps/gui/subprojects/$(sed -n 's/^directory *= *//p' "$wrap")"
+    if [ -d "$src" ] && [ "$patch" -nt "$src" ]; then
+        rm -rf "$src" "$gui_build"
+    fi
     if [ -f "$gui_build/build.ninja" ]; then
         CC=clang OBJC=clang MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS" meson setup --reconfigure "$gui_build" "$DIR/../apps/gui" || return 1
     else
@@ -738,6 +790,8 @@ else
     echo
     if [[ $REPLY =~ ^[Yy]$ ]]; then
         echo "🔄 Rebooting in 5 seconds... (Ctrl+C to cancel)"
+        echo "   If it says \"/ is busy updating; waiting for lock\", macOS is still updating its"
+        echo "   kext cache with Ozzy's kext: let it finish (rebooting by hand starts the old cache)"
         sleep 5
         sudo reboot
     fi
