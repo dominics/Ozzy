@@ -962,7 +962,9 @@ OSStatus OzzyHALDevice::ioOperation(UInt32 inOperationID, UInt32 inIOBufferFrame
     }
     else if (inOperationID == kAudioServerPlugInIOOperationReadInput) {
         if (mReadInput) {
-            uint64_t sampleTime = (uint64_t)inIOCycleInfo->mInputTime.mSampleTime;
+            // The input's place in its ring: as far behind the clock as the engine has seen it fall
+            uint64_t sampleTime = ozzy_input_position((uint64_t)inIOCycleInfo->mInputTime.mSampleTime,
+                                                      shm->audio.input_lag_frames.load(std::memory_order_relaxed), mInRingFrames);
             mReadInput((float*)ioMainBuffer, shm->audio.input_buffer, sampleTime, inIOBufferFrameSize, mInRingFrames);
             ozzy_route_frames((uint8_t*)ioMainBuffer, inIOBufferFrameSize, &mInRoute, 2 * sizeof(float));
             mExtras.ApplyInputGain((float*)ioMainBuffer, inIOBufferFrameSize, mInputChannels);
@@ -976,8 +978,9 @@ void OzzyHALDevice::ReadInputChannel(uint32_t channel, UInt32 frames, const Audi
                                      float* scratch, uint32_t chunk) {
     ozzy_shared_memory* shm = AcquireRings();   // none: silence
     // The device's channel, before the capture routing (the routes are the main device's)
+    uint64_t lag = shm ? shm->audio.input_lag_frames.load(std::memory_order_relaxed) : 0;
     ozzy_mono_read(mReadInput, shm ? shm->audio.input_buffer : nullptr, mInRingFrames, mInputChannels, channel,
-                   (uint64_t)cycle->mInputTime.mSampleTime, frames, out, scratch, chunk);
+                   ozzy_input_position((uint64_t)cycle->mInputTime.mSampleTime, lag, mInRingFrames), frames, out, scratch, chunk);
     ReleaseSHM();
 }
 

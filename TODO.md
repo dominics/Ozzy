@@ -41,6 +41,10 @@ The rebuild took upstream's behaviour where the fork's rested on 0.3.0-era reaso
 - [ ] Check whether OzzyMIDI still drops MIDI bytes after a MIDIServer restart until the device-online block has run, and whether the HAL still sends a duplicate `PropertiesChanged(NominalSampleRate)` (both seen with 0.3.x).
 - [ ] Linux on the CMS 600-3: 5-minute runs at each rate and an unplug while streaming. Also from the port: the minimum playback period is 768 frames (JACK `-p 256` and `-p 512` are refused) and the rawmidi port names are cut at 32 characters.
 - [ ] Next release notes: the CoreAudio IO buffer defaults to at most 1200 frames at all rates (0.3.0 allowed about 3600 at 96 kHz); raise it in the settings for larger buffers.
+- [ ] Input lag tracking (`engine/core/ozzy_input_lag.h`), which realigns input after the CMS 600-3 drops frames while no PCM IN transfer is queued:
+  - [ ] Each step overcorrects by 2-5 frames, so latency creeps up a little with each loss (about 10 frames over three 3 ms stalls at 96 kHz).
+  - [ ] Overnight the lag changed eight times in about 11 hours, four of them by 12-13 frames, right at the 12-frame threshold: check whether those are real small losses or anchor jitter.
+  - [ ] A loss in the first ~1 s after a start, before 32 anchors, is not corrected for that run.
 
 ## Values to measure on hardware
 

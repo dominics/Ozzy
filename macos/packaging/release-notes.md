@@ -12,6 +12,7 @@ This release is rebuilt on upstream Ozzy's own userspace daemon, which upstream 
 - The driver starts the mixer at 96 kHz and then switches to the rate set in Audio MIDI Setup.
 - If the mixer stops streaming, the driver restarts it, as before. A restart that fails now leaves it stopped until you replug it, where 0.4.x kept retrying.
 - The Core Audio and MIDI plug-ins use the daemon's device list and devices only if root created them, so another local user can't stand in for the daemon.
+- When the Mac holds up the driver for more than about 1 ms, the mixer drops the input it sends meanwhile. The driver now detects that and shifts where apps read input to match, so each drop is a single short glitch; before, apps read input from 170 ms earlier (at 96 kHz) until the stream restarted.
 - Upstream fixes come with it, among them better handling of short input transfers and of the mixer's feedback at start.
 
 ### Upgrading

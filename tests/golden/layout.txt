@@ -1,4 +1,4 @@
-version 14 size 2120064
+version 15 size 2120064
 magic                              0
 version                            4
 session_id                         8
@@ -41,6 +41,7 @@ audio.settings.lock_rate           20116
 audio.timestamp.sequence           20120
 audio.timestamp.sample_time        20128
 audio.timestamp.host_time          20136
+audio.input_lag_frames             20144
 audio.hal_write_position           20224
 audio.input_buffer                 20296
 audio.output_buffer                1068872

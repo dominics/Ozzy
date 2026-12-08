@@ -14,6 +14,7 @@
 
 #include "../../core/ozzy_engine.h"
 #include "../../core/ozzy_isoc_output.h"
+#include "../../core/ozzy_input_lag.h"
 #include "../../../common/devices/ploytec/ploytec_protocol.h"
 #include "../../../common/devices/ploytec/ploytec_midi.h"
 #include "../../../common/devices/ploytec/ploytec_codec.h"
@@ -48,6 +49,8 @@ struct ploytec_isoc_engine {
 	uint32_t in_frames;        /* frames per PCM in transfer this run (OZZY_SETTING_PCM_IN_FRAMES) */
 	uint32_t in_queue;         /* PCM in transfers in flight this run (OZZY_SETTING_PCM_IN_QUEUE) */
 	bool streamed;             /* has streamed since attach: a start is a restart */
+	uint64_t in_done;          /* PCM in transfers completed this run */
+	struct ozzy_input_lag in_lag;   /* the input's lag behind the clock (with anchors) */
 };
 
 void ploytec_isoc_engine_init(struct ploytec_isoc_engine *pe, const struct ozzy_device *model);

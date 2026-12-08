@@ -3,11 +3,15 @@
 <!-- fork: dominics/Ozzy -->
 ## About this fork
 
-This is [dominics/Ozzy](https://github.com/dominics/Ozzy), a fork of [mischa85/Ozzy](https://github.com/mischa85/Ozzy) for the Dynacord CMS 600-3 mixer (USB ID `0562:03eb`) on macOS. The fork's own work lives on its `release` branch; the rest of this README is upstream's.
+This is [dominics/Ozzy](https://github.com/dominics/Ozzy), a fork of [mischa85/Ozzy](https://github.com/mischa85/Ozzy) for the Dynacord CMS 600-3 mixer (USB ID `0562:03eb`) on macOS, built on upstream's userspace daemon. Developed on `dynacord-cms600`, released from `release`; the rest of this README is upstream's. Major changes from upstream:
 
-**A package of the userspace driver.** Upstream's macOS kext driver means lowering the Mac's security settings on Apple silicon. Upstream's userspace daemon (install option 3 below) doesn't: it talks to the mixer through macOS's userspace USB API and feeds the same Core Audio (OzzyHAL) and MIDI (OzzyMIDI) plug-ins, with no kext and no changes to System Integrity Protection. This fork packages it as a signed-for-local-use installer and a Homebrew cask. For now the package is meant for the CMS 600-3.
+- **Prebuilt package:** an ad-hoc signed `.pkg` of the daemon and its HAL and MIDI plug-ins, and a Homebrew cask, so no Xcode build ([`f3b8d58`](https://github.com/dominics/Ozzy/commit/f3b8d58)), built by CI from `v*` tags ([`cd0406a`](https://github.com/dominics/Ozzy/commit/cd0406a)).
+- **SystemCtrl MIDI port:** the mixer's second MIDI port (FX control) next to USB-MIDI, in the engine ([`d785c5d`](https://github.com/dominics/Ozzy/commit/d785c5d)), OzzyMIDI ([`51e9805`](https://github.com/dominics/Ozzy/commit/51e9805)) and the Linux module ([`da174d9`](https://github.com/dominics/Ozzy/commit/da174d9)).
+- **OzzyHAL extras:** output and input volume and mute, named channels, the MON and AUX inputs as separate devices, and devices that ride out a daemon restart or a quick replug ([`5081242`](https://github.com/dominics/Ozzy/commit/5081242)).
+- **Engine fixes:** stream starts and restarts ([`42e00fd`](https://github.com/dominics/Ozzy/commit/42e00fd), [`679f236`](https://github.com/dominics/Ozzy/commit/679f236), [`63c091a`](https://github.com/dominics/Ozzy/commit/63c091a)), stale output replayed from the ring ([`dc9d085`](https://github.com/dominics/Ozzy/commit/dc9d085)), lost feedback packets ([`849e25f`](https://github.com/dominics/Ozzy/commit/849e25f)), MIDI ring indexing ([`0051f2c`](https://github.com/dominics/Ozzy/commit/0051f2c)) and input frames the mixer drops while no input transfer is queued, after which clients read input from one ring lap (170 ms at 96 kHz) earlier until the stream restarted ([`7d653f2`](https://github.com/dominics/Ozzy/commit/7d653f2)).
+- **Daemon shared memory:** the HAL maps only the daemon's own table and devices ([`02f587d`](https://github.com/dominics/Ozzy/commit/02f587d)).
 
-**CMS 600-3 extras.** Both of the mixer's MIDI ports ("USB-MIDI" for the DIN sockets, "SystemCtrl" for FX control), named channels, output and input volume and mute, the MON and AUX inputs as separate devices, and devices that ride out a daemon restart or a quick replug. The protocol was reverse-engineered from USB captures, kept at [dominics/dynacord-cms-pcap](https://github.com/dominics/dynacord-cms-pcap).
+The protocol was reverse-engineered from USB captures, kept at [dominics/dynacord-cms-pcap](https://github.com/dominics/dynacord-cms-pcap).
 
 ### Install (CMS 600-3, Apple silicon, macOS 26.1 or later)
 

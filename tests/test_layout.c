@@ -27,7 +27,7 @@ int main(void)
 	F(audio.input_bytes_per_frame); F(audio.input_channels); F(audio.output_channels);
 	F(audio.safety_offset_frames); F(audio.input_safety_offset_frames); F(audio.settings); F(audio.settings.value); F(audio.settings.clock_locked);
 	F(audio.settings.lock_rate); F(audio.timestamp.sequence); F(audio.timestamp.sample_time);
-	F(audio.timestamp.host_time); F(audio.hal_write_position); F(audio.input_buffer); F(audio.output_buffer);
+	F(audio.timestamp.host_time); F(audio.input_lag_frames); F(audio.hal_write_position); F(audio.input_buffer); F(audio.output_buffer);
 	F(midi2_out); F(midi2_out.write_index); F(midi2_out.read_index); F(midi2_out.buffer);
 	F(midi2_in); F(midi2_in.write_index); F(midi2_in.read_index); F(midi2_in.buffer);
 
