@@ -29,7 +29,7 @@ typedef std::atomic<bool>     ozzy_atomic_bool;
 
 #define OZZY_SHARED_MEM_NAME            "/ozzy_shared_mem"
 #define OZZY_MAGIC                      0x4F5A5A59   /* "OZZY" */
-#define OZZY_SHARED_VERSION             14           /* bump when ozzy_shared_memory changes layout */
+#define OZZY_SHARED_VERSION             15           /* bump when ozzy_shared_memory changes layout */
 
 /* OzzyKext user client: external method selectors */
 #define OZZY_METHOD_MIDI_OUT_PENDING    0            /* OzzyMIDI queued bytes in midi_out */
@@ -148,6 +148,13 @@ struct ozzy_audio_buffer {
 	} settings;
 
 	struct ozzy_timestamp timestamp;
+	/*
+	 * Frames the input stream has fallen behind the clock since the start: input the device
+	 * sent while no IN transfer was queued is lost, and what comes after lands that much
+	 * earlier in the input ring than its time. The HAL reads input sample time t at ring
+	 * position t - input_lag_frames (ozzy_input_position). The engine only raises it.
+	 */
+	ozzy_atomic_u64 input_lag_frames;
 
 	uint8_t _pad1[64];
 	OZZY_CACHE_ALIGN ozzy_atomic_u64 hal_write_position;
@@ -220,6 +227,15 @@ struct ozzy_shared_memory {
 	struct ozzy_midi_buffer midi2_out;
 	struct ozzy_midi_buffer midi2_in;
 };
+
+/* The input ring position of sample time @sample_time, @lag frames behind it (any value that
+ * is right modulo @ring_frames) */
+static inline uint64_t ozzy_input_position(uint64_t sample_time, uint64_t lag, uint32_t ring_frames)
+{
+	if (sample_time >= lag)
+		return sample_time - lag;
+	return sample_time % ring_frames + ring_frames - lag % ring_frames;
+}
 
 /*
  * --- The timestamp seqlock ---

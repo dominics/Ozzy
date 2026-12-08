@@ -135,6 +135,9 @@ static bool isoc_start(struct ozzy_engine *e)
 	ozzy_store_release_bool(&shm->audio.hardware_present, true);
 	if (e->anchors)   /* no anchor until the first new one */
 		ozzy_timestamp_write(&shm->audio.timestamp, 0, 0);
+	pe->in_done = 0;
+	ozzy_input_lag_reset(&pe->in_lag, pe->sample_rate, ozzy_bus_time_hz(e->bus));
+	ozzy_store_relaxed_u64(&shm->audio.input_lag_frames, 0);
 	ozzy_store_release_bool(&pe->midi_out_busy, false);
 	pe->running = true;
 	pe->streamed = true;
@@ -220,6 +223,34 @@ static void isoc_isoc_complete(struct ozzy_engine *e, uint8_t pipe, void *xfer, 
 		ozzy_isoc_output_complete(&pe->output, pipe, xfer, status, packets, count);
 }
 
+/*
+ * track_input_lag - After PCM in transfer number @pe->in_done completed: sample the input's
+ * offset from the clock (ozzy_input_lag.h) and publish the lag when it changes. The HAL reads
+ * input by the clock, which the output's anchors keep; the input ring holds a transfer's
+ * frames per place, so the frames completed are the transfers' frames.
+ */
+static void track_input_lag(struct ploytec_isoc_engine *pe)
+{
+	struct ozzy_engine *e = &pe->base;
+	uint64_t st = 0, ht = 0;
+	int64_t moved;
+
+	if (!e->anchors || !pe->in_lag.hz)
+		return;
+	if (!ozzy_timestamp_read(&e->shm->audio.timestamp, &st, &ht))
+		ht = 0;   /* busy: this anchor next time */
+	moved = ozzy_input_lag_sample(&pe->in_lag, ozzy_bus_time(e->bus), pe->in_done * pe->in_frames, st, ht);
+	if (!moved)
+		return;
+	ozzy_store_relaxed_u64(&e->shm->audio.input_lag_frames, ozzy_input_lag_frames(&pe->in_lag));
+	if (moved > 0)
+		ploytec_log("isoc: input fell %lld frames behind the clock (sent while no transfer was queued), %llu in all",
+			    (long long)moved, (unsigned long long)ozzy_input_lag_frames(&pe->in_lag));
+	else
+		ploytec_log("isoc: input lag back %lld frames, %llu in all", (long long)-moved,
+			    (unsigned long long)ozzy_input_lag_frames(&pe->in_lag));
+}
+
 static void isoc_complete(struct ozzy_engine *e, uint8_t pipe, void *xfer, int status, uint32_t bytes)
 {
 	struct ploytec_isoc_engine *pe = to_isoc(e);
@@ -237,6 +268,8 @@ static void isoc_complete(struct ozzy_engine *e, uint8_t pipe, void *xfer, int s
 		ploytec_decode_pcm_in(e, pe->decode, pe->in_frames, idx, status == 0 ? bytes : 0);
 		if (!ploytec_submit_pcm_in(e, pe->in_addr, pe->in_frames, next))
 			ploytec_log("isoc: input submission failed (idx: %u)", next);
+		pe->in_done++;
+		track_input_lag(pe);
 	} else if (pipe == pe->midi_in_addr) {
 		if (status == 0)
 			ploytec_midi_in_to_ring(&pe->midi, shm, ploytec_midi_in_slot(e, idx),
